@@ -1,0 +1,197 @@
+datasource db {
+  provider = "postgresql"
+}
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+enum Role {
+  OWNER
+  ADMINISTRATOR
+  EDITOR
+  AUTHOR
+  VIEWER
+}
+
+enum ContentStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum FieldType {
+  text
+  textarea
+  richtext
+  number
+  date
+  datetime
+  boolean
+  email
+  url
+  json
+  image
+  file
+}
+
+model User {
+  id        String     @id @default(uuid())
+  email     String     @unique
+  password  String
+  name      String?
+  siteUsers SiteUser[]
+  createdAt DateTime   @default(now()) @map("created_at")
+  updatedAt DateTime   @updatedAt @map("updated_at")
+
+  @@map("users")
+}
+
+model Site {
+  id              String        @id @default(uuid())
+  name            String
+  slug            String        @unique
+  urlAddress      String?       @map("url_address")
+  description     String?
+  logo            String?
+  status          String        @default("active")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  createdBy       String?       @map("created_by")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+  updatedBy       String?       @map("updated_by")
+  siteUsers       SiteUser[]
+  contentTypes    ContentType[]
+  contents        Content[]
+
+  @@map("sites")
+}
+
+model SiteUser {
+  id        String   @id @default(uuid())
+  siteId    String   @map("site_id")
+  userId    String   @map("user_id")
+  role      Role     @default(VIEWER)
+  status    String   @default("active")
+  createdAt DateTime @default(now()) @map("created_at")
+  createdBy String?  @map("created_by")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  updatedBy String?  @map("updated_by")
+
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([siteId, userId])
+  @@map("site_users")
+}
+
+model ContentType {
+  id          String   @id @default(uuid())
+  siteId      String   @map("site_id")
+  name        String
+  slug        String
+  description String?
+  type        String   @default("collection") // collection or single
+  orderNo     Int      @default(0) @map("order_no")
+  status      String   @default("active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  createdBy   String?  @map("created_by")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  updatedBy   String?  @map("updated_by")
+
+  site     Site           @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  fields   ContentField[]
+  contents Content[]
+
+  @@unique([siteId, slug])
+  @@index([siteId, slug, status])
+  @@map("content_types")
+}
+
+model ContentField {
+  id            String    @id @default(uuid())
+  contentTypeId String    @map("content_type_id")
+  name          String
+  slug          String
+  fieldType     FieldType @map("field_type")
+  isRequired    Boolean   @default(false) @map("is_required")
+  defaultValue  String?   @map("default_value")
+  orderNo       Int       @default(0) @map("order_no")
+  status        String    @default("active")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  contentType ContentType         @relation(fields: [contentTypeId], references: [id], onDelete: Cascade)
+  fieldValues ContentFieldValue[]
+
+  @@unique([contentTypeId, slug])
+  @@map("content_fields")
+}
+
+model Content {
+  id              String        @id @default(uuid())
+  siteId          String        @map("site_id")
+  contentTypeId   String        @map("content_type_id")
+  parentId        String?       @map("parent_id")
+  name            String
+  slug            String
+  summary         String?
+  contents        Json?
+  metaTitle       String?       @map("meta_title")
+  metaDescription String?       @map("meta_description")
+  orderNo         Int           @default(0) @map("order_no")
+  status          ContentStatus @default(DRAFT)
+  publishedAt     DateTime?     @map("published_at")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  createdBy       String?       @map("created_by")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+  updatedBy       String?       @map("updated_by")
+
+  site        Site                @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  contentType ContentType         @relation(fields: [contentTypeId], references: [id], onDelete: Cascade)
+  parent      Content?            @relation("ContentHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children    Content[]           @relation("ContentHierarchy")
+  fieldValues ContentFieldValue[]
+  documents   Document[]
+
+  @@unique([siteId, contentTypeId, slug])
+  @@index([siteId, slug, status])
+  @@index([siteId, contentTypeId, status])
+  @@map("contents")
+}
+
+model ContentFieldValue {
+  id             String  @id @default(uuid())
+  contentId      String  @map("content_id")
+  contentFieldId String  @map("content_field_id")
+  value          String? @db.Text
+
+  content Content      @relation(fields: [contentId], references: [id], onDelete: Cascade)
+  field   ContentField @relation(fields: [contentFieldId], references: [id], onDelete: Cascade)
+
+  @@unique([contentId, contentFieldId])
+  @@map("content_field_values")
+}
+
+model Document {
+  id        String   @id @default(uuid())
+  contentId String?  @map("content_id")
+  title     String
+  fileName  String   @map("file_name")
+  path      String
+  extension String
+  mimeType  String   @map("mime_type")
+  fileSize  Int      @map("file_size")
+  altText   String?  @map("alt_text")
+  orderNo   Int      @default(0) @map("order_no")
+  status    String   @default("active")
+  createdAt DateTime @default(now()) @map("created_at")
+  createdBy String?  @map("created_by")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  updatedBy String?  @map("updated_by")
+
+  content Content? @relation(fields: [contentId], references: [id], onDelete: SetNull)
+
+  @@index([contentId, status])
+  @@map("documents")
+}
